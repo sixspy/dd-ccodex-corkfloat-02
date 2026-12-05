@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 from backend.rules import (
@@ -11,6 +12,7 @@ from backend.rules import (
     assert_float_sealed,
     assert_stack_has_grains,
     assert_steam_closed,
+    steam_cycle_full,
 )
 
 
@@ -69,6 +71,25 @@ def require_steam_entry(conn: sqlite3.Connection, blank_id: int) -> None:
     assert_aperture_promoted(aperture)
 
 
+def open_incomplete_steam(conn: sqlite3.Connection, blank_id: int) -> dict[str, Any] | None:
+    """冲坯当前未结且未满时的蒸煮批次；有则禁贴孔径合格签。"""
+    rows = conn.execute(
+        "SELECT * FROM steam_batches WHERE blank_id=? AND closed=0 ORDER BY id DESC", (blank_id,)
+    ).fetchall()
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        if not steam_cycle_full(dict(r), now):
+            return dict(r)
+    return None
+
+
+def incomplete_steam_blank_ids(conn: sqlite3.Connection) -> set[int]:
+    """存在未满蒸煮批次的冲坯集合（孔径页禁贴口径）。"""
+    rows = conn.execute("SELECT * FROM steam_batches WHERE closed=0").fetchall()
+    now = datetime.now(timezone.utc)
+    return {int(r["blank_id"]) for r in rows if not steam_cycle_full(dict(r), now)}
+
+
 def require_stack_entry(conn: sqlite3.Connection, blank_id: int) -> None:
     steam = steam_for_blank(conn, blank_id)
     assert_steam_closed(steam)
@@ -97,8 +118,6 @@ def sync_blank_float_flag(conn: sqlite3.Connection, blank_id: int) -> None:
 
 
 def audit(conn: sqlite3.Connection, actor: str, action: str, ref: str, detail: str = "") -> None:
-    from datetime import datetime, timezone
-
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     conn.execute(
         "INSERT INTO policy_audit(actor, action, ref_key, detail, at) VALUES(?,?,?,?,?)",

@@ -3,6 +3,7 @@ const ViewApertureDesk = {
   data() {
     return {
       picks: [],
+      steam: [],
       err: "",
       msg: "",
       pd: {
@@ -14,14 +15,23 @@ const ViewApertureDesk = {
       },
     };
   },
+  computed: {
+    openCooks() {
+      return this.steam.filter((s) => !s.closed);
+    },
+  },
   async mounted() {
     await this.load();
   },
   methods: {
     async load() {
       try {
-        const p = await CorkApi.picks();
+        const [p, st] = await Promise.all([
+          CorkApi.picks(),
+          CorkApi.json("/api/steam/batches"),
+        ]);
         this.picks = p.items || [];
+        this.steam = st.items || [];
         this.err = "";
       } catch (e) {
         this.err = e.message;
@@ -52,13 +62,21 @@ const ViewApertureDesk = {
   <div>
     <div class="panel">
       <h2>孔径检选</h2>
-      <p style="font-size:.85rem;color:#5a6b60;margin-bottom:.6rem">未浮选封存不得升正式；光学仪空桩未接通禁止用缓存顶替。</p>
+      <p style="font-size:.85rem;color:#5a6b60;margin-bottom:.6rem">未浮选封存不得升正式；蒸煮未满时禁贴孔径合格签；光学仪空桩未接通禁止用缓存顶替。</p>
       <div class="form-row"><label>检选号</label><input v-model="pd.pick_code" :disabled="!canWrite" /></div>
       <div class="form-row"><label>冲坯 id</label><input type="number" v-model.number="pd.blank_id" :disabled="!canWrite" /></div>
       <div class="form-row"><label>目标孔径 mm</label><input type="number" step="0.01" v-model.number="pd.target_mm" :disabled="!canWrite" /></div>
       <div class="form-row"><label>实测 mm</label><input type="number" step="0.01" v-model.number="pd.measured_mm" :disabled="!canWrite" /></div>
       <div class="form-row"><label>椭圆度 %</label><input type="number" step="0.1" v-model.number="pd.ovality_pct" :disabled="!canWrite" /></div>
       <button class="btn" :disabled="!canWrite" @click="draft">记检选草稿</button>
+    </div>
+    <div class="panel" v-if="openCooks.length">
+      <h2>蒸煮计时联动</h2>
+      <div class="stat" v-for="c in openCooks" :key="c.id">
+        <span>{{c.batch_code}} · 已蒸{{c.elapsed_min == null ? '—' : c.elapsed_min}}/{{c.minutes}}分</span>
+        <strong v-if="c.cycle_full">满时</strong>
+        <strong v-else class="warn-text">蒸煮未满·禁贴签</strong>
+      </div>
     </div>
     <div class="panel">
       <h2>检选台账</h2>
@@ -68,8 +86,9 @@ const ViewApertureDesk = {
           <tr v-for="p in picks" :key="p.id">
             <td>{{p.pick_code}}</td><td>{{p.blank_id}}</td><td>{{p.mode}}</td><td>{{p.grade}}</td>
             <td>
-              <button v-if="p.mode==='草稿'" class="btn ghost" :disabled="!canWrite" @click="formal(p.id)">升正式</button>
-              <span v-else class="badge">正式</span>
+              <span v-if="p.mode==='正式'" class="badge">正式</span>
+              <span v-else-if="p.cook_incomplete" class="badge warn" title="蒸煮未满时禁贴孔径合格签">蒸煮未满·禁贴</span>
+              <button v-else class="btn ghost" :disabled="!canWrite" @click="formal(p.id)">升正式</button>
             </td>
           </tr>
         </tbody>

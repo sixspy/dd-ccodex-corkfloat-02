@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 from backend import cork_ref
-from backend.rules import DOMAIN_BLURB, PROCESS_STAGES
+from backend.rules import DOMAIN_BLURB, PROCESS_STAGES, steam_cycle_full
 from backend.store import timeline_for_blank
 
 
@@ -24,6 +25,9 @@ def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
     open_float = conn.execute(
         "SELECT COUNT(*) AS c FROM float_runs WHERE status='浮选中'"
     ).fetchone()["c"]
+    steam_open_rows = conn.execute("SELECT * FROM steam_batches WHERE closed=0").fetchall()
+    now = datetime.now(timezone.utc)
+    steam_incomplete = sum(1 for r in steam_open_rows if not steam_cycle_full(dict(r), now))
     return {
         "blanks": blanks,
         "float_sealed": sealed,
@@ -31,6 +35,8 @@ def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
         "stacks": stacks,
         "grains_in_yard": grains_left,
         "open_float_runs": open_float,
+        "steam_open": len(steam_open_rows),
+        "steam_incomplete": steam_incomplete,
         "stages": PROCESS_STAGES,
         "blurb": DOMAIN_BLURB.strip(),
     }

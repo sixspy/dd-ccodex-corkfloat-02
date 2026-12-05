@@ -2,10 +2,18 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from backend.policy import audit, latest_float_seal, require_formal_aperture_path
+from backend import mutex
+from backend.policy import (
+    audit,
+    incomplete_steam_blank_ids,
+    latest_float_seal,
+    open_incomplete_steam,
+    require_formal_aperture_path,
+)
 from backend.rules import RuleError, assert_blank_exists, assert_float_sealed, grade_aperture
 
 
@@ -20,7 +28,13 @@ def list_picks(conn: sqlite3.Connection, blank_id: int | None = None) -> list[di
         ).fetchall()
     else:
         rows = conn.execute("SELECT * FROM aperture_picks ORDER BY id DESC LIMIT 80").fetchall()
-    return [dict(r) for r in rows]
+    blocked = incomplete_steam_blank_ids(conn)
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        d["cook_incomplete"] = int(d["blank_id"]) in blocked
+        items.append(d)
+    return items
 
 
 def create_pick_draft(
@@ -67,8 +81,21 @@ def promote_pick_formal(conn: sqlite3.Connection, pick_id: int, operator: str) -
     require_formal_aperture_path(conn, int(pick["blank_id"]))
     if pick["grade"] in ("报废", "待返工"):
         raise RuleError("等级不足，禁止升正式")
-    conn.execute("UPDATE aperture_picks SET mode='正式' WHERE id=?", (pick_id,))
-    conn.execute("UPDATE cork_blanks SET status='已检选' WHERE id=?", (pick["blank_id"],))
-    conn.commit()
-    audit(conn, operator, "aperture_formal", pick["pick_code"], pick["grade"])
+    blank_id = int(pick["blank_id"])
+    holder = f"{operator}#{uuid.uuid4().hex[:8]}"
+    # 主链路：蒸煮未满时禁贴孔径合格签；蒸煮贴签锁串行临界区，不可预贴正式签。
+    with mutex.steam_tag_guard(conn, blank_id, holder, "promote_pick_formal"):
+        pick = conn.execute("SELECT * FROM aperture_picks WHERE id=?", (pick_id,)).fetchone()
+        if pick["mode"] == "正式":
+            raise RuleError("已是正式检选")
+        if open_incomplete_steam(conn, blank_id):
+            raise RuleError("蒸煮未满时禁贴孔径合格签")
+        cur = conn.execute(
+            "UPDATE aperture_picks SET mode='正式' WHERE id=? AND mode<>'正式'", (pick_id,)
+        )
+        if cur.rowcount != 1:
+            raise RuleError("已是正式检选")
+        conn.execute("UPDATE cork_blanks SET status='已检选' WHERE id=?", (blank_id,))
+        conn.commit()
+        audit(conn, operator, "aperture_formal", pick["pick_code"], pick["grade"])
     return dict(conn.execute("SELECT * FROM aperture_picks WHERE id=?", (pick_id,)).fetchone())

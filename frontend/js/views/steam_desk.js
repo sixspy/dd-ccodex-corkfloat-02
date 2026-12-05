@@ -45,25 +45,32 @@ const ViewSteamDesk = {
   template: `
   <div>
     <div class="panel">
-      <h2>蒸煮消毒</h2>
-      <p style="font-size:.85rem;color:#5a6b60;margin-bottom:.6rem">正式检选通过后开消毒；结批后方可入垛出库。</p>
+      <h2>蒸煮消毒 · 计时</h2>
+      <p style="font-size:.85rem;color:#5a6b60;margin-bottom:.6rem">蒸煮未满时禁贴孔径合格签：结批回执与贴签共提交，未满签表不增行。</p>
       <div class="form-row"><label>批次号</label><input v-model="st.batch_code" :disabled="!canWrite" /></div>
       <div class="form-row"><label>冲坯 id</label><input type="number" v-model.number="st.blank_id" :disabled="!canWrite" /></div>
       <div class="form-row"><label>检选 id</label><input type="number" v-model.number="st.pick_id" :disabled="!canWrite" /></div>
-      <div class="form-row"><label>时长分钟</label><input type="number" v-model.number="st.minutes" :disabled="!canWrite" /></div>
+      <div class="form-row"><label>需时分钟</label><input type="number" v-model.number="st.minutes" :disabled="!canWrite" /></div>
       <div class="form-row"><label>槽温 ℃</label><input type="number" v-model.number="st.temp_c" :disabled="!canWrite" /></div>
       <button class="btn" :disabled="!canWrite" @click="openSteam">开消毒</button>
     </div>
     <div class="panel">
-      <h2>消毒批次</h2>
+      <h2>消毒批次 · 蒸煮计时</h2>
       <table class="data">
-        <thead><tr><th>批次</th><th>分钟</th><th>温度</th><th>结批</th><th></th></tr></thead>
+        <thead><tr><th>批次</th><th>开蒸</th><th>已蒸/需时(分)</th><th>温度</th><th>计时</th><th></th></tr></thead>
         <tbody>
           <tr v-for="s in steam" :key="s.id">
-            <td>{{s.batch_code}}</td><td>{{s.minutes}}</td><td>{{s.temp_c}}</td>
-            <td>{{s.closed ? '是' : '否'}}</td>
+            <td>{{s.batch_code}}</td>
+            <td>{{s.opened_at || '—'}}</td>
+            <td>{{s.elapsed_min == null ? '—' : s.elapsed_min}}/{{s.minutes}}</td>
+            <td>{{s.temp_c}}</td>
             <td>
-              <button v-if="!s.closed" class="btn ghost" :disabled="!canWrite" @click="closeSteam(s.id)">结批</button>
+              <span v-if="s.closed" class="badge">已结</span>
+              <span v-else-if="s.cycle_full" class="badge">满时可结</span>
+              <span v-else class="badge warn">未满</span>
+            </td>
+            <td>
+              <button v-if="!s.closed" class="btn ghost" :disabled="!canWrite || !s.cycle_full" title="蒸煮未满时禁贴孔径合格签" @click="closeSteam(s.id)">结批</button>
               <span v-else class="badge">已结</span>
             </td>
           </tr>

@@ -179,6 +179,9 @@ def _migrate_extras(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(cork_blanks)")}
     if "origin_year" not in cols:
         conn.execute("ALTER TABLE cork_blanks ADD COLUMN origin_year INTEGER DEFAULT 2024")
+    steam_cols = {r[1] for r in conn.execute("PRAGMA table_info(steam_batches)")}
+    if "opened_at" not in steam_cols:
+        conn.execute("ALTER TABLE steam_batches ADD COLUMN opened_at TEXT DEFAULT ''")
 
 
 def apply_schema(conn: sqlite3.Connection) -> None:

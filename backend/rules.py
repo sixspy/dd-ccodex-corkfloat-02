@@ -1,11 +1,49 @@
 """软木浮选分选业务异常与分级口径。"""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 
 class RuleError(ValueError):
     """业务规则拒绝。"""
+
+
+STEAM_TS_FMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _parse_steam_ts(ts: str) -> datetime | None:
+    try:
+        return datetime.strptime(ts, STEAM_TS_FMT).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def steam_elapsed_min(batch: dict[str, Any], now: datetime | None = None) -> int | None:
+    """开蒸至今的已蒸分钟数；无开蒸时间（遗留批次）返回 None。"""
+    opened = str(batch.get("opened_at") or "").strip()
+    if not opened:
+        return None
+    opened_dt = _parse_steam_ts(opened)
+    if opened_dt is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    return max(0, int((now - opened_dt).total_seconds() // 60))
+
+
+def steam_cycle_full(batch: dict[str, Any], now: datetime | None = None) -> bool:
+    """蒸煮计时口径：已蒸是否达需时（满时）。无开蒸时间的遗留批次视为满时。"""
+    elapsed = steam_elapsed_min(batch, now)
+    if elapsed is None:
+        return True
+    return elapsed >= int(batch.get("minutes") or 0)
+
+
+def assert_steam_cycle_full(batch: dict[str, Any] | None, now: datetime | None = None) -> None:
+    if not batch:
+        raise RuleError("蒸煮消毒批次不存在")
+    if not steam_cycle_full(batch, now):
+        raise RuleError("蒸煮周期未满，禁止结批贴签")
 
 
 APERTURE_GRADE_BANDS = (
@@ -82,6 +120,7 @@ def float_window_for_grade(grade: str) -> tuple[float, float]:
 DOMAIN_BLURB = """
 软木塞浮选分选台覆盖冲坯登记、密度浮选封存、孔径外观检选、蒸煮消毒结批、成品垛位与出库扣粒。
 未封存浮选密度不得升正式孔径检选；无合格检选且消毒结批不得出库扣垛粒数。
+蒸煮未满时禁贴孔径合格签：结批回执与贴签共提交，未满则签表不增行，不可预贴正式签。
 外置密度计与孔径光学仪为空桩，须先手动录入封存值与检选结论，不可用桩缓存顶替。
 """
 

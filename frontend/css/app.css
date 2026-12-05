@@ -64,3 +64,5 @@ table.data td { padding:.4rem .45rem;border-bottom:1px solid #eee3d0; }
 .tone-37 { border-left-color: hsl(261, 38%, 46%); }
 .tone-38 { border-left-color: hsl(264, 38%, 50%); }
 .tone-39 { border-left-color: hsl(267, 38%, 54%); }
+.badge.warn { background:#f6e3c2; color:#8a5a1a; }
+.warn-text { color:#8a5a1a; }
